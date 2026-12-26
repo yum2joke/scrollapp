@@ -79,23 +79,23 @@ final class ScrollIndicator {
         panel.alphaValue = 1
     }
 
-    func move(to point: NSPoint) -> Bool {
-        guard let panel else { return true }
+    func move(to point: NSPoint) {
+        guard let panel else { return }
         if let backgroundCursor {
             let now = ProcessInfo.processInfo.systemUptime
             if now >= nextVisibilityCheck {
                 nextVisibilityCheck = now + 0.1
                 if !backgroundCursor.isHidden {
-                    hide()
-                    return false
+                    // The Dock keeps the pointer visible while it is underneath, so retry until hiding works.
+                    backgroundCursor.restore()
+                    panel.alphaValue = backgroundCursor.hide() ? 1 : 0
                 }
             }
         }
-        guard point != lastPoint else { return true }
+        guard point != lastPoint else { return }
         lastPoint = point
         let origin = frame(at: point, replacingPointer: backgroundCursor != nil).origin
         if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
-        return true
     }
 
     private func frame(at point: NSPoint, replacingPointer: Bool) -> NSRect {

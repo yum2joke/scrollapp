@@ -430,10 +430,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pixels = scrollMotion.pixelDelta(displacement: displacement, sensitivity: scrollSensitivity,
                                              inverted: isDirectionInverted,
                                              horizontalEnabled: allowsHorizontalScrolling, area: scrollArea)
-            guard scrollCursor.move(to: pointer) else {
-                stopAutoScroll()
-                return
-            }
+            scrollCursor.move(to: pointer)
             scrollCursor.updateDirection(pixels.direction)
         } else {
             let direction = isDirectionInverted ? 1 : -1
