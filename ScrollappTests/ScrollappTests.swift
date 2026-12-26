@@ -111,6 +111,71 @@ struct ScrollappTests {
         #expect(app.originalPoint == start)
     }
 
+    @MainActor
+    @Test func targetedScrollEventResolvesToItsWindow() async throws {
+        let screen = try #require(NSScreen.main?.visibleFrame)
+        let window = NSWindow(contentRect: NSRect(x: screen.midX, y: screen.midY, width: 200, height: 150),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.orderFrontRegardless()
+        let target = ScrollTarget(pid: getpid(), windowID: CGWindowID(window.windowNumber),
+                                  location: CGPoint(x: 100, y: 100), windowLocation: CGPoint(x: 50, y: 30))
+        let event = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                         wheel1: -10, wheel2: 0, wheel3: 0))
+        target.address(event)
+
+        let received = try #require(NSEvent(cgEvent: event))
+        #expect(received.window === window)
+        // AppKit flips the top-left location with a one-point offset.
+        #expect(received.locationInWindow.x == 50 && abs(received.locationInWindow.y - 120) <= 1)
+        try await waitUntil { target.isOnScreen }
+        window.orderOut(nil)
+        try await waitUntil { !target.isOnScreen }
+    }
+
+    #if SCROLLAPP_CURSOR_PREVIEW
+    @MainActor
+    @Test(arguments: [true, false])
+    func leavingTheWindowFollowsThePreference(keepsScrolling: Bool) async throws {
+        let app = RecordingAppDelegate()
+        defer { app.stopAutoScroll() }
+        app.keepsScrollingOutsideWindow = keepsScrolling
+        let screen = try #require(NSScreen.main)
+        let visible = screen.visibleFrame
+        let window = NSWindow(contentRect: NSRect(x: visible.midX, y: visible.midY, width: 200, height: 150),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.level = .screenSaver
+        defer { window.close() }
+        window.orderFrontRegardless()
+        let start = CGPoint(x: window.frame.midX, y: window.frame.midY)
+        try await waitUntil {
+            NSWindow.windowNumber(at: start, belowWindowWithWindowNumber: 0) == window.windowNumber
+        }
+        app.startAutoScroll(at: start)
+        try #require(app.isAutoScrolling)
+        // The test host is an accessory app, which resolve(windowNumber:at:) skips.
+        let target = ScrollTarget(pid: getpid(), windowID: CGWindowID(window.windowNumber),
+                                  location: .zero, windowLocation: .zero)
+        app.scrollTarget = target
+
+        app.performScroll(at: CGPoint(x: start.x, y: start.y - 60))
+        #expect(app.targets.last == .some(keepsScrolling ? target : nil))
+        app.performScroll(at: CGPoint(x: start.x, y: window.frame.minY - 100))
+        #expect(app.isAutoScrolling == keepsScrolling)
+        guard keepsScrolling else { return }
+        #expect(app.targets.last == target)
+        app.performScroll(at: CGPoint(x: start.x, y: screen.frame.maxY - 2))
+        #expect(app.isAutoScrolling && app.targets.last == target)
+
+        window.orderOut(nil)
+        try await waitUntil { !target.isOnScreen }
+        app.performScroll(at: CGPoint(x: start.x, y: window.frame.minY - 100))
+        #expect(!app.isAutoScrolling)
+    }
+    #endif
+
     @Test func deadZoneClearsFractionalScrollAndInversionReversesDirection() {
         var motion = ScrollMotion()
         let initial = motion.pixelDelta(displacement: CGPoint(x: 0, y: 30), sensitivity: 1, inverted: false)
@@ -267,7 +332,7 @@ struct ScrollappTests {
         let menu = try #require(statusItem.menu)
         #expect(!statusItem.isVisible)
         let settings = try #require(menu.item(withTitle: "Settings")?.submenu)
-        for title in ["Hide Menu Bar Icon", "Horizontal Scrolling", "Keep Scrolling on Left Click", "Fixed Starting Point", "Launch at Login", "Permissions…"] {
+        for title in ["Hide Menu Bar Icon", "Horizontal Scrolling", "Keep Scrolling on Left Click", "Fixed Starting Point", "Keep Scrolling Outside Window", "Launch at Login", "Permissions…"] {
             #expect(settings.item(withTitle: title)?.target === app)
         }
         #expect(menu.item(withTitle: "View Latest Release…")?.target === app)
@@ -496,11 +561,23 @@ struct ScrollappTests {
     }
 }
 
+// The window server can take a moment to report a window change.
+@MainActor
+private func waitUntil(_ condition: () -> Bool) async throws {
+    for _ in 0..<100 where !condition() {
+        try await Task.sleep(nanoseconds: 10_000_000)
+    }
+    try #require(condition())
+}
+
 private final class RecordingAppDelegate: AppDelegate {
     private(set) var verticalDeltas: [Int64] = []
     private(set) var horizontalDeltas: [Int64] = []
 
-    override func postScrollEvent(_ event: CGEvent) {
+    private(set) var targets: [ScrollTarget?] = []
+
+    override func postScrollEvent(_ event: CGEvent, to target: ScrollTarget?) {
+        targets.append(target)
         verticalDeltas.append(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1))
         horizontalDeltas.append(event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2))
     }

@@ -40,6 +40,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var trackpadActivationEnabled = true
     var keepsScrollingOnLeftClick = false
     var fixesStartingPoint = true
+    var keepsScrollingOutsideWindow = true
     var hidesMenuBarIcon = false
     private var scrollArea: ScrollArea?
     private var scrollPosition: ScrollPosition?
@@ -48,6 +49,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var trackpadActivation = TrackpadActivation()
     private var scrollApplicationPID: pid_t?
     private var scrollWindowNumber: Int?
+    var scrollTarget: ScrollTarget?
     var isDirectionInverted = false  // Default is now "up scrolls up"
     var scrollSensitivity: Double = 1.0  // Default sensitivity multiplier
     var fixedScrollSpeed: FixedScrollSpeed = .off
@@ -121,6 +123,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         trackpadActivationEnabled = UserDefaults.standard.object(forKey: "trackpadActivationEnabled") as? Bool ?? true
         keepsScrollingOnLeftClick = UserDefaults.standard.bool(forKey: "keepsScrollingOnLeftClick")
         fixesStartingPoint = UserDefaults.standard.object(forKey: "fixesStartingPoint") as? Bool ?? true
+        keepsScrollingOutsideWindow = UserDefaults.standard.object(forKey: "keepsScrollingOutsideWindow") as? Bool ?? true
         hidesMenuBarIcon = UserDefaults.standard.bool(forKey: "hidesMenuBarIcon")
         fixedScrollSpeed = FixedScrollSpeed(rawValue: UserDefaults.standard.integer(forKey: "fixedScrollSpeed")) ?? .off
         let savedSensitivity = UserDefaults.standard.double(forKey: "scrollSensitivity")
@@ -260,6 +263,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   enabled: keepsScrollingOnLeftClick, to: settingsMenu)
         addToggle("Fixed Starting Point", action: #selector(toggleFixedStartingPoint(_:)),
                   enabled: fixesStartingPoint, to: settingsMenu)
+        addToggle("Keep Scrolling Outside Window", action: #selector(toggleKeepsScrollingOutsideWindow(_:)),
+                  enabled: keepsScrollingOutsideWindow, to: settingsMenu)
         settingsMenu.addItem(NSMenuItem.separator())
         addToggle("Hide Menu Bar Icon", action: #selector(toggleMenuBarVisibility(_:)),
                   enabled: hidesMenuBarIcon, to: settingsMenu)
@@ -370,6 +375,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let windowNumber = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
             guard windowNumber > 0 else { return }
             scrollWindowNumber = windowNumber
+            scrollTarget = ScrollTarget.resolve(windowNumber: windowNumber, at: point)
         }
         originalPoint = point
         scrollPosition = ScrollPosition(at: point)
@@ -396,20 +402,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func performScroll(at pointer: CGPoint = NSEvent.mouseLocation) {
         guard let originalPoint else { return }
         if usesCursorPreview {
-            if isInMenuBar(pointer) {
-                if scrollWindowNumber != nil { stopAutoScroll() }
-                return
-            }
+            let inMenuBar = isInMenuBar(pointer)
             let windowNumber = NSWindow.windowNumber(at: pointer, belowWindowWithWindowNumber: 0)
             if let scrollWindowNumber {
-                guard scrollWindowNumber == windowNumber else {
-                    stopAutoScroll()
-                    return
+                if inMenuBar || scrollWindowNumber != windowNumber {
+                    guard keepsScrollingOutsideWindow, let scrollTarget, scrollTarget.isOnScreen else {
+                        stopAutoScroll()
+                        return
+                    }
                 }
             } else {
                 // Menu activation waits for the pointer to move onto a scroll target.
-                guard pointer != originalPoint, windowNumber > 0 else { return }
+                guard !inMenuBar, pointer != originalPoint, windowNumber > 0 else { return }
                 scrollWindowNumber = windowNumber
+                scrollTarget = ScrollTarget.resolve(windowNumber: windowNumber, at: pointer)
             }
         }
         let pixels: ScrollMotion.Delta
@@ -424,10 +430,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pixels = scrollMotion.pixelDelta(displacement: displacement, sensitivity: scrollSensitivity,
                                              inverted: isDirectionInverted,
                                              horizontalEnabled: allowsHorizontalScrolling, area: scrollArea)
-            guard scrollCursor.move(to: pointer) else {
-                stopAutoScroll()
-                return
-            }
+            scrollCursor.move(to: pointer)
             scrollCursor.updateDirection(pixels.direction)
         } else {
             let direction = isDirectionInverted ? 1 : -1
@@ -449,12 +452,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                     wheel2: pixels.horizontal,
                                     wheel3: 0) {
             scrollEvent.flags = .maskNonCoalesced
-            postScrollEvent(scrollEvent)
+            // Other parts of the same window, such as a sidebar, must not take over the scroll either.
+            postScrollEvent(scrollEvent, to: keepsScrollingOutsideWindow ? scrollTarget : nil)
         }
     }
 
-    func postScrollEvent(_ event: CGEvent) {
-        event.post(tap: .cgSessionEventTap)
+    func postScrollEvent(_ event: CGEvent, to target: ScrollTarget?) {
+        if let target {
+            target.address(event)
+            event.postToPid(target.pid)
+        } else {
+            event.post(tap: .cgSessionEventTap)
+        }
     }
 
     private func isInMenuBar(_ point: CGPoint) -> Bool {
@@ -532,6 +541,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         fixesStartingPoint.toggle()
         UserDefaults.standard.set(fixesStartingPoint, forKey: "fixesStartingPoint")
         sender.state = fixesStartingPoint ? .on : .off
+    }
+
+    @objc private func toggleKeepsScrollingOutsideWindow(_ sender: NSMenuItem) {
+        keepsScrollingOutsideWindow.toggle()
+        UserDefaults.standard.set(keepsScrollingOutsideWindow, forKey: "keepsScrollingOutsideWindow")
+        sender.state = keepsScrollingOutsideWindow ? .on : .off
     }
 
     @objc private func toggleMenuBarVisibility(_ sender: NSMenuItem) {
@@ -639,6 +654,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         scrollApplicationPID = nil
         scrollWindowNumber = nil
+        scrollTarget = nil
         isAutoScrolling = false
         originalPoint = nil
         scrollArea = nil
