@@ -41,7 +41,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var keepsScrollingOnLeftClick = false
     var hidesMenuBarIcon = false
     private var scrollArea: ScrollArea?
-    private var scrollPosition: ScrollPosition?
     private var scrollMotion = ScrollMotion()
     private var doubleClick = DoubleClickActivation()
     private var trackpadActivation = TrackpadActivation()
@@ -368,7 +367,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             scrollWindowNumber = windowNumber
         }
         originalPoint = point
-        scrollPosition = ScrollPosition(at: point)
         heldButton = button
         isAutoScrolling = true
         if usesCursorPreview {
@@ -410,13 +408,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let pixels: ScrollMotion.Delta
         if fixedScrollSpeed == .off {
-            guard let origin = scrollPosition?.origin(at: pointer, horizontalEnabled: allowsHorizontalScrolling) else {
-                return
+            if scrollArea?.anchor != originalPoint {
+                scrollArea = ScrollArea(anchor: originalPoint, screens: NSScreen.screens.map(\.frame))
             }
-            if scrollArea?.anchor != origin {
-                scrollArea = ScrollArea(anchor: origin, screens: NSScreen.screens.map(\.frame))
-            }
-            let displacement = CGPoint(x: pointer.x - origin.x, y: pointer.y - origin.y)
+            let displacement = CGPoint(x: pointer.x - originalPoint.x, y: pointer.y - originalPoint.y)
             pixels = scrollMotion.pixelDelta(displacement: displacement, sensitivity: scrollSensitivity,
                                              inverted: isDirectionInverted,
                                              horizontalEnabled: allowsHorizontalScrolling, area: scrollArea)
@@ -632,7 +627,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         isAutoScrolling = false
         originalPoint = nil
         scrollArea = nil
-        scrollPosition = nil
         heldButton = nil
         scrollMotion = ScrollMotion()
         doubleClick = DoubleClickActivation()

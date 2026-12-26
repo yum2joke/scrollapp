@@ -56,16 +56,28 @@ struct ScrollappTests {
         #expect(deltas.reduce(0, +) == (sensitivity == 0.1 ? 1 : 3))
     }
 
-    @Test func eachScrollAxisReversesAtItsOwnTurningPoint() {
-        var position = ScrollPosition(at: .zero)
-        let far = CGPoint(x: 60, y: -70)
-        #expect(position.origin(at: far, horizontalEnabled: true) == .zero)
+    @MainActor
+    @Test func returningTowardTheStartSlowsDownAndCrossingItReverses() throws {
+        let app = RecordingAppDelegate()
+        defer { app.stopAutoScroll() }
+        let screen = try #require(NSScreen.main?.frame)
+        let start = CGPoint(x: screen.midX, y: screen.midY)
+        app.startAutoScroll(at: start)
 
-        let moveUp = CGPoint(x: 64, y: -54)
-        #expect(position.origin(at: moveUp, horizontalEnabled: true) == CGPoint(x: 0, y: -70))
+        func distanceScrolled(at offset: CGFloat) -> Int64 {
+            let previousDeltaCount = app.verticalDeltas.count
+            for _ in 0..<20 {
+                app.performScroll(at: CGPoint(x: start.x, y: start.y + offset))
+            }
+            return app.verticalDeltas.dropFirst(previousDeltaCount).reduce(0, +)
+        }
 
-        let moveLeft = CGPoint(x: 48, y: -50)
-        #expect(position.origin(at: moveLeft, horizontalEnabled: true) == CGPoint(x: 64, y: -70))
+        let far = distanceScrolled(at: 150)
+        let closer = distanceScrolled(at: 100)
+        let near = distanceScrolled(at: 50)
+        #expect(far > closer && closer > near && near > 0)
+        #expect(distanceScrolled(at: 3) == 0)
+        #expect(distanceScrolled(at: -50) < 0)
     }
 
     @Test func deadZoneClearsFractionalScrollAndInversionReversesDirection() {
@@ -420,14 +432,9 @@ struct ScrollappTests {
         app.performScroll(at: wobble)
         #expect(glyph.accessibilityLabel() == "Vertical scroll cursor, scrolling up")
 
-        let turn = CGPoint(x: above.x, y: above.y - 16)
-        let previousDeltaCount = app.verticalDeltas.count
-        for _ in 0..<20 {
-            app.performScroll(at: turn)
-        }
-        #expect(glyph.accessibilityLabel() == "Vertical scroll cursor, scrolling down")
-        let reversedDeltas = app.verticalDeltas.dropFirst(previousDeltaCount)
-        #expect(!reversedDeltas.isEmpty && reversedDeltas.allSatisfy { $0 < 0 })
+        let returning = CGPoint(x: above.x, y: above.y - 16)
+        app.performScroll(at: returning)
+        #expect(glyph.accessibilityLabel() == "Vertical scroll cursor, scrolling up")
 
         app.performScroll(at: below)
         #expect(cursor.frame == ScrollIndicator.Style.pointer.frame(at: below, screen: screen))
