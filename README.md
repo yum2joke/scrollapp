@@ -61,7 +61,7 @@ Plain **Middle Click** leaves links alone when the app exposes them through macO
 
 Choose **Scroll Mode → Follow Pointer** to steer with the mouse.
 
-Auto-scroll keeps scrolling the window where it started when the pointer leaves that window. It stops when you switch apps or desktops. Turn off **Settings → Keep Scrolling Outside Window** to also stop when you leave the window or enter the menu bar.
+Auto-scroll keeps scrolling the area where it started when the pointer moves to another part of the window or leaves it. It stops when you switch apps or desktops. Turn off **Settings → Keep Scrolling Outside Window** to scroll whatever is under the pointer instead, and to stop when you leave the window or enter the menu bar.
 
 - Move cursor **up** to scroll **up**
 - Move cursor **down** to scroll **down**
@@ -101,7 +101,7 @@ Access additional options from the menu bar icon:
   - **Show Auto-Scroll Indicators** - Show the click-through indicator while scrolling
   - **Keep Scrolling on Left Click** - Left-click while auto-scroll continues
   - **Fixed Starting Point** - Measure speed and direction from where auto-scroll started
-  - **Keep Scrolling Outside Window** - Keep scrolling the original window after the pointer leaves it
+  - **Keep Scrolling Outside Window** - Keep scrolling the area where auto-scroll started, wherever the pointer goes
   - **Hide Menu Bar Icon** - Reopen Scrollapp from Finder or Spotlight to bring the menu back until you dismiss it
   - **Launch at Login** - Automatic startup option
   - **Permissions…** - Check Accessibility and Input Monitoring and open the corresponding macOS settings

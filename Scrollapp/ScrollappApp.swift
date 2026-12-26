@@ -401,7 +401,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func performScroll(at pointer: CGPoint = NSEvent.mouseLocation) {
         guard let originalPoint else { return }
-        var outsideTarget: ScrollTarget?
         if usesCursorPreview {
             let inMenuBar = isInMenuBar(pointer)
             let windowNumber = NSWindow.windowNumber(at: pointer, belowWindowWithWindowNumber: 0)
@@ -411,7 +410,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                         stopAutoScroll()
                         return
                     }
-                    outsideTarget = scrollTarget
                 }
             } else {
                 // Menu activation waits for the pointer to move onto a scroll target.
@@ -457,7 +455,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                     wheel2: pixels.horizontal,
                                     wheel3: 0) {
             scrollEvent.flags = .maskNonCoalesced
-            postScrollEvent(scrollEvent, to: outsideTarget)
+            // Other parts of the same window, such as a sidebar, must not take over the scroll either.
+            postScrollEvent(scrollEvent, to: keepsScrollingOutsideWindow ? scrollTarget : nil)
         }
     }
 

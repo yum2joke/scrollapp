@@ -161,7 +161,7 @@ struct ScrollappTests {
         app.scrollTarget = target
 
         app.performScroll(at: CGPoint(x: start.x, y: start.y - 60))
-        #expect(app.targets.last == .some(nil))
+        #expect(app.targets.last == .some(keepsScrolling ? target : nil))
         app.performScroll(at: CGPoint(x: start.x, y: window.frame.minY - 100))
         #expect(app.isAutoScrolling == keepsScrolling)
         guard keepsScrolling else { return }
