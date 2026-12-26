@@ -506,6 +506,8 @@ struct ScrollappTests {
         #expect(abs(up - down) >= 4)
     }
 
+    // With the preview flag, the pointer itself changes and there is no indicator window.
+    #if !SCROLLAPP_CURSOR_PREVIEW
     @MainActor
     @Test func followPointerShowsOnlyTheMovingIndicator() throws {
         let app = RecordingAppDelegate()
@@ -540,6 +542,7 @@ struct ScrollappTests {
         app.stopAutoScroll()
         #expect(!cursor.isVisible)
     }
+    #endif
 
     @MainActor
     @Test func scrollCursorFlipsAtDisplayEdgesToStayVisible() {
@@ -552,13 +555,44 @@ struct ScrollappTests {
     }
 
     @MainActor
-    @Test func replacementScrollCursorStaysCenteredAtTheClickPoint() {
-        let screen = CGRect(x: -800, y: -100, width: 800, height: 600)
-        let pointer = CGPoint(x: -1.25, y: -98.25)
-        let frame = ScrollIndicator.Style.pointer.frame(at: pointer, screen: screen, replacingPointer: true)
-        #expect(frame.midX == pointer.x.rounded())
-        #expect(frame.midY == pointer.y.rounded())
+    @Test func scrollCursorIsCenteredAndShowsTheActiveDirection() throws {
+        func cursor(_ direction: ScrollDirection) -> NSCursor {
+            ScrollIndicatorGlyph.cursor(diameter: 22, horizontalEnabled: false, direction: direction)
+        }
+        let neutral = cursor(ScrollDirection())
+        #expect(neutral.image.size == NSSize(width: 22, height: 22))
+        #expect(neutral.hotSpot == NSPoint(x: 11, y: 11))
+        let images = try [neutral, cursor(ScrollDirection(vertical: 1)), cursor(ScrollDirection(vertical: -1))].map {
+            try #require($0.image.tiffRepresentation)
+        }
+        #expect(Set(images).count == 3)
     }
+
+    @MainActor
+    @Test func dockCoverMatchesTheVisibleDock() {
+        let screen = NSRect(x: 100, y: 0, width: 1000, height: 800)
+        func frames(_ visible: NSRect) -> [NSRect] { DockCover.dockFrames(screen: screen, visible: visible) }
+        #expect(frames(NSRect(x: 100, y: 65, width: 1000, height: 705)) == [NSRect(x: 100, y: 0, width: 1000, height: 65)])
+        #expect(frames(NSRect(x: 160, y: 0, width: 940, height: 770)) == [NSRect(x: 100, y: 0, width: 60, height: 770)])
+        #expect(frames(NSRect(x: 100, y: 0, width: 940, height: 770)) == [NSRect(x: 1040, y: 0, width: 60, height: 770)])
+        #expect(frames(NSRect(x: 100, y: 4, width: 1000, height: 766)).isEmpty)
+    }
+
+    #if SCROLLAPP_CURSOR_PREVIEW
+    @MainActor
+    @Test func scrollCursorReplacesThePointerUntilHidden() async throws {
+        let indicator = ScrollIndicator(style: .pointer)
+        defer { indicator.hide() }
+        func showsScrollCursor() -> Bool { NSCursor.currentSystem?.image.size == NSSize(width: 22, height: 22) }
+        indicator.show(at: NSEvent.mouseLocation, horizontalEnabled: false, replacesPointer: true)
+        try await waitUntil {
+            indicator.move(to: NSEvent.mouseLocation)
+            return showsScrollCursor()
+        }
+        indicator.hide()
+        try await waitUntil { !showsScrollCursor() }
+    }
+    #endif
 }
 
 // The window server can take a moment to report a window change.

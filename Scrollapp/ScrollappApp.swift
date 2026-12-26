@@ -31,6 +31,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var localScrollMonitor: Any?
     private let scrollAnchor = ScrollIndicator(style: .anchor)
     private let scrollCursor = ScrollIndicator(style: .pointer)
+    private let dockCover = DockCover()
     private var scrollMenuItem: NSMenuItem?
     private var sensitivityItem: NSMenuItem?
     private var sensitivityValueLabel: NSTextField?
@@ -319,7 +320,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ) { [weak self] event in
             self?.handleMouseEvent(event)
         }
-        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: activationEvents) { [weak self] event in
+        // Clicks on the Dock cover arrive here instead of the global monitor.
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: activationEvents.union([.leftMouseDown, .rightMouseDown])
+        ) { [weak self] event in
             self?.handleMouseEvent(event)
             return event
         }
@@ -375,7 +379,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let windowNumber = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
             guard windowNumber > 0 else { return }
             scrollWindowNumber = windowNumber
-            scrollTarget = ScrollTarget.resolve(windowNumber: windowNumber, at: point)
+            setScrollTarget(windowNumber: windowNumber, at: point)
         }
         originalPoint = point
         scrollPosition = ScrollPosition(at: point)
@@ -388,6 +392,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateScrollFeedback()
         scheduleScrollTimer()
         if fixedScrollSpeed != .off { performScroll() }
+    }
+
+    private func setScrollTarget(windowNumber: Int, at point: NSPoint) {
+        scrollTarget = ScrollTarget.resolve(windowNumber: windowNumber, at: point)
+        // Without a target, or with the setting off, reaching the Dock stops scrolling anyway.
+        if scrollTarget != nil, keepsScrollingOutsideWindow, !keepsScrollingOnLeftClick { dockCover.show() }
     }
 
     private func scheduleScrollTimer() {
@@ -415,7 +425,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 // Menu activation waits for the pointer to move onto a scroll target.
                 guard !inMenuBar, pointer != originalPoint, windowNumber > 0 else { return }
                 scrollWindowNumber = windowNumber
-                scrollTarget = ScrollTarget.resolve(windowNumber: windowNumber, at: pointer)
+                setScrollTarget(windowNumber: windowNumber, at: pointer)
             }
         }
         let pixels: ScrollMotion.Delta
@@ -655,6 +665,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         scrollApplicationPID = nil
         scrollWindowNumber = nil
         scrollTarget = nil
+        dockCover.hide()
         isAutoScrolling = false
         originalPoint = nil
         scrollArea = nil
