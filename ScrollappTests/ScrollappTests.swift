@@ -80,6 +80,37 @@ struct ScrollappTests {
         #expect(distanceScrolled(at: -50) < 0)
     }
 
+    @Test func eachScrollAxisReversesAtItsOwnTurningPoint() {
+        var position = ScrollPosition(at: .zero)
+        let far = CGPoint(x: 60, y: -70)
+        #expect(position.origin(at: far, horizontalEnabled: true) == .zero)
+
+        let moveUp = CGPoint(x: 64, y: -54)
+        #expect(position.origin(at: moveUp, horizontalEnabled: true) == CGPoint(x: 0, y: -70))
+
+        let moveLeft = CGPoint(x: 48, y: -50)
+        #expect(position.origin(at: moveLeft, horizontalEnabled: true) == CGPoint(x: 64, y: -70))
+    }
+
+    @MainActor
+    @Test func movingStartingPointReversesBeforeReachingTheStart() throws {
+        let app = RecordingAppDelegate()
+        defer { app.stopAutoScroll() }
+        app.fixesStartingPoint = false
+        let screen = try #require(NSScreen.main?.frame)
+        let start = CGPoint(x: screen.midX, y: screen.midY)
+        app.startAutoScroll(at: start)
+        app.performScroll(at: CGPoint(x: start.x, y: start.y + 100))
+
+        let previousDeltaCount = app.verticalDeltas.count
+        for _ in 0..<20 {
+            app.performScroll(at: CGPoint(x: start.x, y: start.y + 70))
+        }
+        let returningDeltas = app.verticalDeltas.dropFirst(previousDeltaCount)
+        #expect(!returningDeltas.isEmpty && returningDeltas.allSatisfy { $0 < 0 })
+        #expect(app.originalPoint == start)
+    }
+
     @Test func deadZoneClearsFractionalScrollAndInversionReversesDirection() {
         var motion = ScrollMotion()
         let initial = motion.pixelDelta(displacement: CGPoint(x: 0, y: 30), sensitivity: 1, inverted: false)
@@ -236,7 +267,7 @@ struct ScrollappTests {
         let menu = try #require(statusItem.menu)
         #expect(!statusItem.isVisible)
         let settings = try #require(menu.item(withTitle: "Settings")?.submenu)
-        for title in ["Hide Menu Bar Icon", "Horizontal Scrolling", "Keep Scrolling on Left Click", "Launch at Login", "Permissions…"] {
+        for title in ["Hide Menu Bar Icon", "Horizontal Scrolling", "Keep Scrolling on Left Click", "Fixed Starting Point", "Launch at Login", "Permissions…"] {
             #expect(settings.item(withTitle: title)?.target === app)
         }
         #expect(menu.item(withTitle: "View Latest Release…")?.target === app)

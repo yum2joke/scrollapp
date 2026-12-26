@@ -68,6 +68,7 @@ Auto-scroll stops when you leave the current window, enter the menu bar, switch 
 - Enable **Horizontal Scrolling** to scroll left, right, or diagonally
 - Move further from the starting point for faster scrolling
 - Move back toward the starting point to slow down, and past it to reverse direction
+- Turn off **Settings → Fixed Starting Point** to reverse from your current position instead, by moving about 16 points back after moving farther away
 - Near the edge of a display, full speed takes less pointer travel
 
 **Constant speed**
@@ -99,6 +100,7 @@ Access additional options from the menu bar icon:
   - **Invert Scrolling Direction** - Reverse scrolling on both axes
   - **Show Auto-Scroll Indicators** - Show the click-through indicator while scrolling
   - **Keep Scrolling on Left Click** - Left-click while auto-scroll continues
+  - **Fixed Starting Point** - Measure speed and direction from where auto-scroll started
   - **Hide Menu Bar Icon** - Reopen Scrollapp from Finder or Spotlight to bring the menu back until you dismiss it
   - **Launch at Login** - Automatic startup option
   - **Permissions…** - Check Accessibility and Input Monitoring and open the corresponding macOS settings
