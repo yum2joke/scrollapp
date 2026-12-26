@@ -39,8 +39,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var horizontalScrollingEnabled = false
     var trackpadActivationEnabled = true
     var keepsScrollingOnLeftClick = false
+    var fixesStartingPoint = true
     var hidesMenuBarIcon = false
     private var scrollArea: ScrollArea?
+    private var scrollPosition: ScrollPosition?
     private var scrollMotion = ScrollMotion()
     private var doubleClick = DoubleClickActivation()
     private var trackpadActivation = TrackpadActivation()
@@ -118,6 +120,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         horizontalScrollingEnabled = UserDefaults.standard.bool(forKey: "horizontalScrollingEnabled")
         trackpadActivationEnabled = UserDefaults.standard.object(forKey: "trackpadActivationEnabled") as? Bool ?? true
         keepsScrollingOnLeftClick = UserDefaults.standard.bool(forKey: "keepsScrollingOnLeftClick")
+        fixesStartingPoint = UserDefaults.standard.object(forKey: "fixesStartingPoint") as? Bool ?? true
         hidesMenuBarIcon = UserDefaults.standard.bool(forKey: "hidesMenuBarIcon")
         fixedScrollSpeed = FixedScrollSpeed(rawValue: UserDefaults.standard.integer(forKey: "fixedScrollSpeed")) ?? .off
         let savedSensitivity = UserDefaults.standard.double(forKey: "scrollSensitivity")
@@ -255,6 +258,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   enabled: showsScrollIndicators, to: settingsMenu)
         addToggle("Keep Scrolling on Left Click", action: #selector(toggleKeepsScrollingOnLeftClick(_:)),
                   enabled: keepsScrollingOnLeftClick, to: settingsMenu)
+        addToggle("Fixed Starting Point", action: #selector(toggleFixedStartingPoint(_:)),
+                  enabled: fixesStartingPoint, to: settingsMenu)
         settingsMenu.addItem(NSMenuItem.separator())
         addToggle("Hide Menu Bar Icon", action: #selector(toggleMenuBarVisibility(_:)),
                   enabled: hidesMenuBarIcon, to: settingsMenu)
@@ -367,6 +372,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             scrollWindowNumber = windowNumber
         }
         originalPoint = point
+        scrollPosition = ScrollPosition(at: point)
         heldButton = button
         isAutoScrolling = true
         if usesCursorPreview {
@@ -408,10 +414,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let pixels: ScrollMotion.Delta
         if fixedScrollSpeed == .off {
-            if scrollArea?.anchor != originalPoint {
-                scrollArea = ScrollArea(anchor: originalPoint, screens: NSScreen.screens.map(\.frame))
+            let origin = fixesStartingPoint
+                ? originalPoint
+                : scrollPosition?.origin(at: pointer, horizontalEnabled: allowsHorizontalScrolling) ?? originalPoint
+            if scrollArea?.anchor != origin {
+                scrollArea = ScrollArea(anchor: origin, screens: NSScreen.screens.map(\.frame))
             }
-            let displacement = CGPoint(x: pointer.x - originalPoint.x, y: pointer.y - originalPoint.y)
+            let displacement = CGPoint(x: pointer.x - origin.x, y: pointer.y - origin.y)
             pixels = scrollMotion.pixelDelta(displacement: displacement, sensitivity: scrollSensitivity,
                                              inverted: isDirectionInverted,
                                              horizontalEnabled: allowsHorizontalScrolling, area: scrollArea)
@@ -517,6 +526,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         keepsScrollingOnLeftClick.toggle()
         UserDefaults.standard.set(keepsScrollingOnLeftClick, forKey: "keepsScrollingOnLeftClick")
         sender.state = keepsScrollingOnLeftClick ? .on : .off
+    }
+
+    @objc private func toggleFixedStartingPoint(_ sender: NSMenuItem) {
+        fixesStartingPoint.toggle()
+        UserDefaults.standard.set(fixesStartingPoint, forKey: "fixesStartingPoint")
+        sender.state = fixesStartingPoint ? .on : .off
     }
 
     @objc private func toggleMenuBarVisibility(_ sender: NSMenuItem) {
@@ -627,6 +642,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         isAutoScrolling = false
         originalPoint = nil
         scrollArea = nil
+        scrollPosition = nil
         heldButton = nil
         scrollMotion = ScrollMotion()
         doubleClick = DoubleClickActivation()
