@@ -67,8 +67,7 @@ Auto-scroll stops when you leave the current window, enter the menu bar, switch 
 - Move cursor **down** to scroll **down**
 - Enable **Horizontal Scrolling** to scroll left, right, or diagonally
 - Move further from the starting point for faster scrolling
-- Near the starting point, use small movements to adjust speed and direction
-- After moving farther away, move about 16 points back to reverse from your current position
+- Move back toward the starting point to slow down, and past it to reverse direction
 - Near the edge of a display, full speed takes less pointer travel
 
 **Constant speed**

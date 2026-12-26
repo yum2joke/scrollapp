@@ -1,52 +1,5 @@
 import AppKit
 
-struct ScrollPosition {
-    private var horizontal: Axis
-    private var vertical: Axis
-    private let start: CGPoint
-
-    init(at point: CGPoint) {
-        start = point
-        horizontal = Axis(origin: point.x)
-        vertical = Axis(origin: point.y)
-    }
-
-    mutating func origin(at pointer: CGPoint, horizontalEnabled: Bool) -> CGPoint {
-        vertical.track(pointer.y)
-        if horizontalEnabled {
-            horizontal.track(pointer.x)
-        } else {
-            horizontal = Axis(origin: start.x)
-        }
-        return CGPoint(x: horizontal.origin, y: vertical.origin)
-    }
-
-    private struct Axis {
-        private static let minimumExcursion: CGFloat = 32
-        private static let reversalDistance: CGFloat = 16
-        var origin: CGFloat
-        private var extreme: CGFloat
-
-        init(origin: CGFloat) {
-            self.origin = origin
-            extreme = origin
-        }
-
-        mutating func track(_ position: CGFloat) {
-            let displacement = position - origin
-            let excursion = extreme - origin
-            if displacement == 0 || displacement.sign != excursion.sign || abs(displacement) >= abs(excursion) {
-                extreme = position
-            } else if abs(excursion) >= Self.minimumExcursion,
-                      abs(extreme - position) >= Self.reversalDistance {
-                // Measure the new direction from the last turning point.
-                origin = extreme
-                extreme = position
-            }
-        }
-    }
-}
-
 struct ScrollMotion {
     static let sensitivityRange = 0.1...3.0
 
