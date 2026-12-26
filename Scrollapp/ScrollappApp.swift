@@ -31,7 +31,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var localScrollMonitor: Any?
     private let scrollAnchor = ScrollIndicator(style: .anchor)
     private let scrollCursor = ScrollIndicator(style: .pointer)
-    private let dockCover = DockCover()
+    private let pointerCover = PointerCover()
     private var scrollMenuItem: NSMenuItem?
     private var sensitivityItem: NSMenuItem?
     private var sensitivityValueLabel: NSTextField?
@@ -320,7 +320,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ) { [weak self] event in
             self?.handleMouseEvent(event)
         }
-        // Clicks on the Dock cover arrive here instead of the global monitor.
+        // Clicks on the pointer cover arrive here instead of the global monitor.
         localMouseMonitor = NSEvent.addLocalMonitorForEvents(
             matching: activationEvents.union([.leftMouseDown, .rightMouseDown])
         ) { [weak self] event in
@@ -396,8 +396,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setScrollTarget(windowNumber: Int, at point: NSPoint) {
         scrollTarget = ScrollTarget.resolve(windowNumber: windowNumber, at: point)
-        // Without a target, or with the setting off, reaching the Dock stops scrolling anyway.
-        if scrollTarget != nil, keepsScrollingOutsideWindow, !keepsScrollingOnLeftClick { dockCover.show() }
+        // The cover would block scroll events that aren't addressed to a window, and clicks meant for apps.
+        if scrollTarget != nil, keepsScrollingOutsideWindow, !keepsScrollingOnLeftClick { pointerCover.show() }
     }
 
     private func scheduleScrollTimer() {
@@ -426,6 +426,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard !inMenuBar, pointer != originalPoint, windowNumber > 0 else { return }
                 scrollWindowNumber = windowNumber
                 setScrollTarget(windowNumber: windowNumber, at: pointer)
+                updateScrollFeedback()
             }
         }
         let pixels: ScrollMotion.Delta
@@ -493,7 +494,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if fixedScrollSpeed == .off {
                 scrollAnchor.hide()
                 scrollCursor.show(at: NSEvent.mouseLocation, horizontalEnabled: allowsHorizontalScrolling,
-                                  replacesPointer: usesCursorPreview)
+                                  replacesPointer: pointerCover.isShown)
             } else {
                 scrollCursor.hide()
                 scrollAnchor.show(at: point, horizontalEnabled: false)
@@ -665,7 +666,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         scrollApplicationPID = nil
         scrollWindowNumber = nil
         scrollTarget = nil
-        dockCover.hide()
+        pointerCover.hide()
         isAutoScrolling = false
         originalPoint = nil
         scrollArea = nil

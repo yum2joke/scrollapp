@@ -61,7 +61,7 @@ Plain **Middle Click** leaves links alone when the app exposes them through macO
 
 Choose **Scroll Mode → Follow Pointer** to steer with the mouse.
 
-Auto-scroll keeps scrolling the area where it started when the pointer moves to another part of the window or leaves it. It stops when you switch apps or desktops. Clicking the Dock while scrolling only stops auto-scroll, unless **Keep Scrolling on Left Click** is on. Turn off **Settings → Keep Scrolling Outside Window** to scroll whatever is under the pointer instead, and to stop when you leave the window or enter the menu bar.
+Auto-scroll keeps scrolling the area where it started when the pointer moves to another part of the window or leaves it. It stops when you switch apps or desktops. While scrolling, a click anywhere only stops auto-scroll, unless **Keep Scrolling on Left Click** is on. Turn off **Settings → Keep Scrolling Outside Window** to scroll whatever is under the pointer instead, and to stop when you leave the window or enter the menu bar.
 
 - Move cursor **up** to scroll **up**
 - Move cursor **down** to scroll **down**

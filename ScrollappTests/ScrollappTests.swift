@@ -569,13 +569,21 @@ struct ScrollappTests {
     }
 
     @MainActor
-    @Test func dockCoverMatchesTheVisibleDock() {
-        let screen = NSRect(x: 100, y: 0, width: 1000, height: 800)
-        func frames(_ visible: NSRect) -> [NSRect] { DockCover.dockFrames(screen: screen, visible: visible) }
-        #expect(frames(NSRect(x: 100, y: 65, width: 1000, height: 705)) == [NSRect(x: 100, y: 0, width: 1000, height: 65)])
-        #expect(frames(NSRect(x: 160, y: 0, width: 940, height: 770)) == [NSRect(x: 100, y: 0, width: 60, height: 770)])
-        #expect(frames(NSRect(x: 100, y: 0, width: 940, height: 770)) == [NSRect(x: 1040, y: 0, width: 60, height: 770)])
-        #expect(frames(NSRect(x: 100, y: 4, width: 1000, height: 766)).isEmpty)
+    @Test func pointerCoverTakesThePointerOnEveryScreen() async throws {
+        let cover = PointerCover()
+        defer { cover.hide() }
+        cover.show()
+        let covers = NSApplication.shared.windows.filter { window in
+            window.isVisible && !window.ignoresMouseEvents && NSScreen.screens.contains { $0.frame == window.frame }
+        }
+        #expect(covers.count == NSScreen.screens.count)
+        let screen = try #require(NSScreen.main?.frame)
+        let center = CGPoint(x: screen.midX, y: screen.midY)
+        try await waitUntil {
+            covers.contains { $0.windowNumber == NSWindow.windowNumber(at: center, belowWindowWithWindowNumber: 0) }
+        }
+        cover.hide()
+        #expect(!cover.isShown && covers.allSatisfy { !$0.isVisible })
     }
 
     #if SCROLLAPP_CURSOR_PREVIEW
