@@ -43,9 +43,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var keepsScrollingOnLeftClick = false
     var fixesStartingPoint = true
     var keepsScrollingOutsideWindow = true
+    var usesChromeSpeed = true
     var hidesMenuBarIcon = false
     private var scrollArea: ScrollArea?
     private var scrollPosition: ScrollPosition?
+    private var lastScrollTime: TimeInterval?
     private var scrollMotion = ScrollMotion()
     private var doubleClick = DoubleClickActivation()
     private var trackpadActivation = TrackpadActivation()
@@ -126,6 +128,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         keepsScrollingOnLeftClick = UserDefaults.standard.bool(forKey: "keepsScrollingOnLeftClick")
         fixesStartingPoint = UserDefaults.standard.object(forKey: "fixesStartingPoint") as? Bool ?? true
         keepsScrollingOutsideWindow = UserDefaults.standard.object(forKey: "keepsScrollingOutsideWindow") as? Bool ?? true
+        usesChromeSpeed = UserDefaults.standard.object(forKey: "usesChromeSpeed") as? Bool ?? true
         hidesMenuBarIcon = UserDefaults.standard.bool(forKey: "hidesMenuBarIcon")
         fixedScrollSpeed = FixedScrollSpeed(rawValue: UserDefaults.standard.integer(forKey: "fixedScrollSpeed")) ?? .off
         let savedSensitivity = UserDefaults.standard.double(forKey: "scrollSensitivity")
@@ -267,6 +270,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   enabled: fixesStartingPoint, to: settingsMenu)
         addToggle("Keep Scrolling Outside Window", action: #selector(toggleKeepsScrollingOutsideWindow(_:)),
                   enabled: keepsScrollingOutsideWindow, to: settingsMenu)
+        addToggle("Chrome-Like Speed", action: #selector(toggleChromeSpeed(_:)),
+                  enabled: usesChromeSpeed, to: settingsMenu)
         settingsMenu.addItem(NSMenuItem.separator())
         addToggle("Hide Menu Bar Icon", action: #selector(toggleMenuBarVisibility(_:)),
                   enabled: hidesMenuBarIcon, to: settingsMenu)
@@ -431,7 +436,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         RunLoop.main.add(timer, forMode: .common)
     }
 
-    func performScroll(at pointer: CGPoint = NSEvent.mouseLocation) {
+    func performScroll(at pointer: CGPoint = NSEvent.mouseLocation,
+                       time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         guard let originalPoint else { return }
         var ownsPointer = false
         if usesCursorPreview {
@@ -468,9 +474,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 scrollArea = ScrollArea(anchor: origin, screens: NSScreen.screens.map(\.frame))
             }
             let displacement = CGPoint(x: pointer.x - origin.x, y: pointer.y - origin.y)
+            // Timers can fire late. After a long pause, continue instead of jumping.
+            let elapsed = min(lastScrollTime.map { time - $0 } ?? fixedScrollSpeed.timerInterval, 0.1)
+            lastScrollTime = time
             pixels = scrollMotion.pixelDelta(displacement: displacement, sensitivity: scrollSensitivity,
                                              inverted: isDirectionInverted,
-                                             horizontalEnabled: allowsHorizontalScrolling, area: scrollArea)
+                                             horizontalEnabled: allowsHorizontalScrolling, area: scrollArea,
+                                             chromeElapsed: usesChromeSpeed ? elapsed : nil)
             scrollCursor.move(to: pointer, ownsPointer: ownsPointer)
             scrollCursor.updateDirection(pixels.direction)
         } else {
@@ -592,6 +602,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sender.state = keepsScrollingOutsideWindow ? .on : .off
     }
 
+    @objc private func toggleChromeSpeed(_ sender: NSMenuItem) {
+        usesChromeSpeed.toggle()
+        UserDefaults.standard.set(usesChromeSpeed, forKey: "usesChromeSpeed")
+        sender.state = usesChromeSpeed ? .on : .off
+    }
+
     @objc private func toggleMenuBarVisibility(_ sender: NSMenuItem) {
         hidesMenuBarIcon.toggle()
         UserDefaults.standard.set(hidesMenuBarIcon, forKey: "hidesMenuBarIcon")
@@ -704,6 +720,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         originalPoint = nil
         scrollArea = nil
         scrollPosition = nil
+        lastScrollTime = nil
         heldButton = nil
         scrollMotion = ScrollMotion()
         doubleClick = DoubleClickActivation()

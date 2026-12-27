@@ -59,15 +59,17 @@ struct ScrollMotion {
     private var vertical = AxisMotion()
     private var horizontal = AxisMotion()
 
+    /// With `chromeElapsed`, uses Chrome's speed for that many seconds and ignores `area`.
     mutating func pixelDelta(displacement: CGPoint, sensitivity: Double, inverted: Bool,
-                             horizontalEnabled: Bool = false, area: ScrollArea? = nil) -> Delta {
+                             horizontalEnabled: Bool = false, area: ScrollArea? = nil,
+                             chromeElapsed: TimeInterval? = nil) -> Delta {
         let multiplier = CGFloat(sensitivity < 1 ? pow(sensitivity, 1.5) : sensitivity)
         let scale = inverted ? -multiplier : multiplier
         // A positive Quartz wheel delta moves up on axis 1 and left on axis 2.
         let y = vertical.step(displacement: displacement.y, scale: scale,
-                              room: area?.verticalRoom(positive: displacement.y > 0))
+                              room: area?.verticalRoom(positive: displacement.y > 0), chromeElapsed: chromeElapsed)
         let x = horizontal.step(displacement: horizontalEnabled ? displacement.x : 0, scale: scale,
-                                room: area?.horizontalRoom(positive: displacement.x > 0))
+                                room: area?.horizontalRoom(positive: displacement.x > 0), chromeElapsed: chromeElapsed)
         return Delta(vertical: y.pixels, horizontal: -x.pixels,
                      direction: ScrollDirection(horizontal: x.direction, vertical: y.direction))
     }
@@ -132,17 +134,29 @@ private struct AxisMotion {
     private static let fullSpeedDistance: CGFloat = sqrt(30.0 / 2.5) * 50
     private var remainder: CGFloat = 0
 
-    mutating func step(displacement: CGFloat, scale: CGFloat, room: CGFloat?) -> (pixels: Int32, direction: Int) {
+    // Pixels per tick.
+    private static func speed(distance: CGFloat, room: CGFloat?) -> CGFloat {
         let available = room.flatMap { $0 > 0 ? $0 : nil }
         let deadZone = min(5, (available ?? 25) / 5)
-        let distance = abs(displacement) - deadZone
-        guard distance > 0 else {
+        guard distance > deadZone else { return 0 }
+        let accelerationDistance = min(fullSpeedDistance, (available ?? .infinity) - deadZone)
+        return min(pow((distance - deadZone) / accelerationDistance, 2) * 30, 30)
+    }
+
+    // Pixels per second, from Chromium's autoscroll_controller.cc and fixed_velocity_curve.cc.
+    private static func chromeSpeed(distance: CGFloat) -> CGFloat {
+        distance > 15 ? 0.04 * pow(distance, 2.2) : 0
+    }
+
+    mutating func step(displacement: CGFloat, scale: CGFloat, room: CGFloat?,
+                       chromeElapsed: TimeInterval?) -> (pixels: Int32, direction: Int) {
+        let speed = chromeElapsed.map { Self.chromeSpeed(distance: abs(displacement)) * CGFloat($0) }
+            ?? Self.speed(distance: abs(displacement), room: room)
+        guard speed > 0 else {
             remainder = 0
             return (0, 0)
         }
 
-        let accelerationDistance = min(Self.fullSpeedDistance, (available ?? .infinity) - deadZone)
-        let speed = min(pow(distance / accelerationDistance, 2) * 30, 30)
         let direction: CGFloat = displacement > 0 ? 1 : -1
         let amount = speed * scale * direction
 

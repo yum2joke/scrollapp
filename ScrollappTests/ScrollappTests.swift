@@ -62,6 +62,7 @@ struct ScrollappTests {
     @Test func returningTowardTheStartSlowsDownAndCrossingItReverses() throws {
         let app = RecordingAppDelegate()
         defer { app.stopAutoScroll() }
+        app.usesChromeSpeed = false
         let screen = try #require(NSScreen.main?.frame)
         let start = CGPoint(x: screen.midX, y: screen.midY)
         app.startAutoScroll(at: start)
@@ -98,6 +99,7 @@ struct ScrollappTests {
     @Test func movingStartingPointReversesBeforeReachingTheStart() throws {
         let app = RecordingAppDelegate()
         defer { app.stopAutoScroll() }
+        app.usesChromeSpeed = false
         app.fixesStartingPoint = false
         let screen = try #require(NSScreen.main?.frame)
         let start = CGPoint(x: screen.midX, y: screen.midY)
@@ -175,6 +177,52 @@ struct ScrollappTests {
         try await waitUntil { ScrollTarget.window(target.windowID) == nil }
         app.performScroll(at: CGPoint(x: start.x, y: window.frame.minY - 100))
         #expect(!app.isAutoScrolling)
+    }
+    #endif
+
+    @Test(arguments: [(15, 0), (20, 29), (50, 219), (100, 1005), (200, 4617), (300, 11265), (500, 34657)])
+    func chromeSpeedMatchesChromium(distance: Int, pixelsPerSecond: Int) {
+        // 0.04 * distance^2.2 pixels per second per axis, and nothing within 15 points.
+        for (sign, ticks) in [(1, 100), (-1, 60)] {
+            var motion = ScrollMotion()
+            var total = 0
+            for _ in 0..<ticks {
+                let delta = motion.pixelDelta(displacement: CGPoint(x: -sign * distance, y: sign * distance),
+                                              sensitivity: 1, inverted: false, horizontalEnabled: true,
+                                              chromeElapsed: 1 / Double(ticks))
+                #expect(delta.vertical == delta.horizontal)
+                total += Int(delta.vertical)
+            }
+            #expect(abs(total - sign * pixelsPerSecond) <= 1)
+        }
+    }
+
+    // With the preview flag, starting again at once would hit the previous window cover.
+    #if !SCROLLAPP_CURSOR_PREVIEW
+    @MainActor
+    @Test func chromeSpeedFollowsElapsedTimeAndIgnoresScreenEdges() throws {
+        let screen = try #require(NSScreen.main?.frame)
+        func scrolled(from start: CGPoint, times: [TimeInterval], chrome: Bool = true) -> Int64 {
+            let app = RecordingAppDelegate()
+            defer { app.stopAutoScroll() }
+            app.usesChromeSpeed = chrome
+            app.startAutoScroll(at: start)
+            let pointer = CGPoint(x: start.x, y: start.y - 60)
+            app.performScroll(at: pointer, time: 100)
+            let first = app.verticalDeltas.reduce(0, +)
+            for time in times { app.performScroll(at: pointer, time: 100 + time) }
+            return app.verticalDeltas.reduce(0, +) - first
+        }
+        let middle = CGPoint(x: screen.midX, y: screen.midY)
+        let steady = scrolled(from: middle, times: [0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08])
+        let uneven = scrolled(from: middle, times: [0.03, 0.08])
+        #expect(steady < 0 && abs(steady - uneven) <= 1)
+        // A long pause must not turn into a jump.
+        #expect(scrolled(from: middle, times: [10]) == scrolled(from: middle, times: [0.1]))
+
+        let nearBottom = CGPoint(x: screen.midX, y: screen.minY + 61)
+        #expect(scrolled(from: nearBottom, times: [0.05]) == scrolled(from: middle, times: [0.05]))
+        #expect(scrolled(from: nearBottom, times: [0.05], chrome: false) < scrolled(from: middle, times: [0.05], chrome: false))
     }
     #endif
 
@@ -334,7 +382,7 @@ struct ScrollappTests {
         let menu = try #require(statusItem.menu)
         #expect(!statusItem.isVisible)
         let settings = try #require(menu.item(withTitle: "Settings")?.submenu)
-        for title in ["Hide Menu Bar Icon", "Horizontal Scrolling", "Keep Scrolling on Left Click", "Fixed Starting Point", "Keep Scrolling Outside Window", "Launch at Login", "Permissions…"] {
+        for title in ["Hide Menu Bar Icon", "Horizontal Scrolling", "Keep Scrolling on Left Click", "Fixed Starting Point", "Keep Scrolling Outside Window", "Chrome-Like Speed", "Launch at Login", "Permissions…"] {
             #expect(settings.item(withTitle: title)?.target === app)
         }
         #expect(menu.item(withTitle: "View Latest Release…")?.target === app)
