@@ -31,6 +31,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var localScrollMonitor: Any?
     private let scrollAnchor = ScrollIndicator(style: .anchor)
     private let scrollCursor = ScrollIndicator(style: .pointer)
+    private let windowCover = WindowCover()
+    private var clickedWindowNumber: Int?
     private var scrollMenuItem: NSMenuItem?
     private var sensitivityItem: NSMenuItem?
     private var sensitivityValueLabel: NSTextField?
@@ -319,10 +321,35 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ) { [weak self] event in
             self?.handleMouseEvent(event)
         }
-        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: activationEvents) { [weak self] event in
-            self?.handleMouseEvent(event)
+        // Clicks on the window cover arrive here instead of the global monitor.
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: activationEvents.union([.leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseDown])
+        ) { [weak self] event in
+            guard let self else { return event }
+            if keepsScrollingOnLeftClick, let scrollTarget, event.windowNumber == windowCover.windowNumber,
+               [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(event.type) {
+                passThroughCover(event, to: scrollTarget)
+                return nil
+            }
+            if event.type != .leftMouseDragged, event.type != .leftMouseUp { handleMouseEvent(event) }
             return event
         }
+    }
+
+    private func passThroughCover(_ event: NSEvent, to scrollTarget: ScrollTarget) {
+        let point = NSEvent.mouseLocation
+        if event.type == .leftMouseDown {
+            // An earlier click may have opened a popover above the scrolled window.
+            let windowBelow = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: windowCover.windowNumber ?? 0)
+            clickedWindowNumber = windowBelow > 0 ? windowBelow : Int(scrollTarget.windowID)
+        }
+        // A drag and its release belong to the window that was pressed.
+        guard let clickedWindowNumber, let click = event.cgEvent?.copy(),
+              let target = ScrollTarget.resolve(windowNumber: clickedWindowNumber, at: point) else { return }
+        windowCover.stayAboveClickedWindow(target.windowID)
+        scrollCursor.reinforceCursor()
+        target.address(click)
+        click.postToPid(target.pid)
     }
 
     private func handleMouseEvent(_ event: NSEvent) {
@@ -375,7 +402,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let windowNumber = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
             guard windowNumber > 0 else { return }
             scrollWindowNumber = windowNumber
-            scrollTarget = ScrollTarget.resolve(windowNumber: windowNumber, at: point)
+            setScrollTarget(windowNumber: windowNumber, at: point)
         }
         originalPoint = point
         scrollPosition = ScrollPosition(at: point)
@@ -390,6 +417,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if fixedScrollSpeed != .off { performScroll() }
     }
 
+    private func setScrollTarget(windowNumber: Int, at point: NSPoint) {
+        scrollTarget = ScrollTarget.resolve(windowNumber: windowNumber, at: point)
+        if let scrollTarget { windowCover.show(above: scrollTarget.windowID) }
+    }
+
     private func scheduleScrollTimer() {
         scrollTimer?.invalidate()
         let timer = Timer(timeInterval: fixedScrollSpeed.timerInterval, repeats: true) { [weak self] _ in
@@ -401,21 +433,30 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func performScroll(at pointer: CGPoint = NSEvent.mouseLocation) {
         guard let originalPoint else { return }
+        var ownsPointer = false
         if usesCursorPreview {
             let inMenuBar = isInMenuBar(pointer)
             let windowNumber = NSWindow.windowNumber(at: pointer, belowWindowWithWindowNumber: 0)
             if let scrollWindowNumber {
-                if inMenuBar || scrollWindowNumber != windowNumber {
-                    guard keepsScrollingOutsideWindow, let scrollTarget, scrollTarget.isOnScreen else {
+                ownsPointer = windowNumber == windowCover.windowNumber
+                let isInside = !inMenuBar && (ownsPointer || windowNumber == scrollWindowNumber)
+                if let scrollTarget {
+                    guard isInside || keepsScrollingOutsideWindow,
+                          let window = ScrollTarget.window(scrollTarget.windowID) else {
                         stopAutoScroll()
                         return
                     }
+                    windowCover.follow(window.frame)
+                } else if !isInside {
+                    stopAutoScroll()
+                    return
                 }
             } else {
                 // Menu activation waits for the pointer to move onto a scroll target.
                 guard !inMenuBar, pointer != originalPoint, windowNumber > 0 else { return }
                 scrollWindowNumber = windowNumber
-                scrollTarget = ScrollTarget.resolve(windowNumber: windowNumber, at: pointer)
+                setScrollTarget(windowNumber: windowNumber, at: pointer)
+                updateScrollFeedback()
             }
         }
         let pixels: ScrollMotion.Delta
@@ -430,7 +471,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             pixels = scrollMotion.pixelDelta(displacement: displacement, sensitivity: scrollSensitivity,
                                              inverted: isDirectionInverted,
                                              horizontalEnabled: allowsHorizontalScrolling, area: scrollArea)
-            scrollCursor.move(to: pointer)
+            scrollCursor.move(to: pointer, ownsPointer: ownsPointer)
             scrollCursor.updateDirection(pixels.direction)
         } else {
             let direction = isDirectionInverted ? 1 : -1
@@ -452,8 +493,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                     wheel2: pixels.horizontal,
                                     wheel3: 0) {
             scrollEvent.flags = .maskNonCoalesced
-            // Other parts of the same window, such as a sidebar, must not take over the scroll either.
-            postScrollEvent(scrollEvent, to: keepsScrollingOutsideWindow ? scrollTarget : nil)
+            // With the setting off, scroll whatever part of the window is under the pointer.
+            postScrollEvent(scrollEvent, to: keepsScrollingOutsideWindow ? scrollTarget : scrollTarget.flatMap {
+                ScrollTarget.resolve(windowNumber: Int($0.windowID), at: pointer)
+            })
         }
     }
 
@@ -655,6 +698,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         scrollApplicationPID = nil
         scrollWindowNumber = nil
         scrollTarget = nil
+        windowCover.hide()
+        clickedWindowNumber = nil
         isAutoScrolling = false
         originalPoint = nil
         scrollArea = nil

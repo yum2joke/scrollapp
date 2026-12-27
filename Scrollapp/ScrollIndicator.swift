@@ -8,12 +8,9 @@ final class ScrollIndicator {
 
         var diameter: CGFloat { self == .anchor ? 24 : 22 }
 
-        func frame(at point: NSPoint, screen: NSRect? = nil, replacingPointer: Bool = false) -> NSRect {
-            if self == .anchor || replacingPointer {
-                let x = point.x - diameter / 2
-                let y = point.y - diameter / 2
-                return NSRect(x: replacingPointer ? x.rounded() : x, y: replacingPointer ? y.rounded() : y,
-                              width: diameter, height: diameter)
+        func frame(at point: NSPoint, screen: NSRect? = nil) -> NSRect {
+            if self == .anchor {
+                return NSRect(x: point.x - diameter / 2, y: point.y - diameter / 2, width: diameter, height: diameter)
             }
 
             let gap: CGFloat = 10
@@ -37,7 +34,10 @@ final class ScrollIndicator {
     private var horizontalEnabled = false
     private var direction = ScrollDirection()
     private var backgroundCursor: BackgroundCursor?
-    private var nextVisibilityCheck: TimeInterval = 0
+    private var cursor: NSCursor?
+    private var isCursorSet = false
+    private var cursorTimer: Timer?
+    private var cursorTimerEnd: TimeInterval = 0
 
     init(style: Style) {
         self.style = style
@@ -46,8 +46,13 @@ final class ScrollIndicator {
     func show(at point: NSPoint, horizontalEnabled: Bool, replacesPointer: Bool = false) {
         hide()
 
-        let replacingPointer = style == .pointer && replacesPointer
-        let frame = frame(at: point, replacingPointer: replacingPointer)
+        if style == .pointer, replacesPointer, let backgroundCursor = BackgroundCursor() {
+            self.backgroundCursor = backgroundCursor
+            update(horizontalEnabled: horizontalEnabled)
+            return
+        }
+
+        let frame = frame(at: point)
         let panel = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
@@ -62,46 +67,53 @@ final class ScrollIndicator {
         let indicator = ScrollIndicatorGlyph(frame: NSRect(origin: .zero, size: frame.size))
         panel.contentView = indicator
 
-        if replacingPointer { panel.alphaValue = 0 }
         self.panel = panel
         self.indicator = indicator
         lastPoint = point
         update(horizontalEnabled: horizontalEnabled)
         panel.orderFrontRegardless()
-
-        guard replacingPointer else { return }
-        guard panel.isVisible, let cursor = BackgroundCursor(), cursor.hide() else {
-            hide()
-            return
-        }
-        backgroundCursor = cursor
-        nextVisibilityCheck = 0
-        panel.alphaValue = 1
     }
 
-    func move(to point: NSPoint) {
-        guard let panel else { return }
-        if let backgroundCursor {
-            let now = ProcessInfo.processInfo.systemUptime
-            if now >= nextVisibilityCheck {
-                nextVisibilityCheck = now + 0.1
-                if !backgroundCursor.isHidden {
-                    // The Dock keeps the pointer visible while it is underneath, so retry until hiding works.
-                    backgroundCursor.restore()
-                    panel.alphaValue = backgroundCursor.hide() ? 1 : 0
-                }
-            }
+    /// `ownsPointer` tells whether the pointer is over a window of this app, so that no other app sets its cursor.
+    func move(to point: NSPoint, ownsPointer: Bool = false) {
+        if ownsPointer {
+            cursor?.set()
+        } else if isCursorSet {
+            NSCursor.arrow.set()
         }
-        guard point != lastPoint else { return }
+        let wasCursorSet = isCursorSet
+        isCursorSet = ownsPointer && cursor != nil
+        if isCursorSet, !wasCursorSet { reinforceCursor() }
+        guard let panel, point != lastPoint else { return }
         lastPoint = point
-        let origin = frame(at: point, replacingPointer: backgroundCursor != nil).origin
+        let origin = frame(at: point).origin
         if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
     }
 
-    private func frame(at point: NSPoint, replacingPointer: Bool) -> NSRect {
-        let screen = style == .pointer && !replacingPointer
-            ? NSScreen.screens.first(where: { $0.frame.contains(point) })?.frame : nil
-        return style.frame(at: point, screen: screen, replacingPointer: replacingPointer)
+    /// Apps can still set their cursor once, after a click or after losing the pointer.
+    /// Setting it back within a millisecond keeps that from showing as a flicker.
+    func reinforceCursor() {
+        cursorTimerEnd = ProcessInfo.processInfo.systemUptime + 0.2
+        guard cursorTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.001, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.isCursorSet { self.cursor?.set() }
+                if ProcessInfo.processInfo.systemUptime >= self.cursorTimerEnd { self.stopReinforcingCursor() }
+            }
+        }
+        cursorTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func stopReinforcingCursor() {
+        cursorTimer?.invalidate()
+        cursorTimer = nil
+    }
+
+    private func frame(at point: NSPoint) -> NSRect {
+        let screen = style == .pointer ? NSScreen.screens.first(where: { $0.frame.contains(point) })?.frame : nil
+        return style.frame(at: point, screen: screen)
     }
 
     func update(horizontalEnabled: Bool) {
@@ -111,12 +123,17 @@ final class ScrollIndicator {
     }
 
     func updateDirection(_ nextDirection: ScrollDirection) {
-        guard direction != nextDirection, indicator != nil else { return }
+        guard direction != nextDirection, indicator != nil || backgroundCursor != nil else { return }
         direction = nextDirection
         refreshIndicator()
     }
 
     private func refreshIndicator() {
+        if backgroundCursor != nil {
+            cursor = ScrollIndicatorGlyph.cursor(diameter: style.diameter, horizontalEnabled: horizontalEnabled,
+                                                 direction: direction)
+            if isCursorSet { cursor?.set() }
+        }
         guard let indicator else { return }
         let axes = horizontalEnabled ? "Horizontal and vertical" : "Vertical"
         let label = axes + (style == .anchor ? " auto-scroll anchor" : " scroll cursor")
@@ -125,11 +142,12 @@ final class ScrollIndicator {
     }
 
     func hide() {
-        if let cursor = backgroundCursor {
-            panel?.alphaValue = 0
-            backgroundCursor = nil
-            cursor.restore()
-        }
+        stopReinforcingCursor()
+        if isCursorSet { NSCursor.arrow.set() }
+        isCursorSet = false
+        backgroundCursor?.restore()
+        backgroundCursor = nil
+        cursor = nil
         panel?.close()
         panel = nil
         indicator = nil
@@ -139,7 +157,7 @@ final class ScrollIndicator {
 }
 
 @MainActor
-private final class ScrollIndicatorGlyph: NSView {
+final class ScrollIndicatorGlyph: NSView {
     private static let brandBlue = NSColor(srgbRed: 0, green: 128 / 255, blue: 1, alpha: 1)
     private var horizontalEnabled = false
     private var direction = ScrollDirection()
@@ -152,14 +170,25 @@ private final class ScrollIndicatorGlyph: NSView {
 
     required init?(coder: NSCoder) { nil }
 
+    static func cursor(diameter: CGFloat, horizontalEnabled: Bool, direction: ScrollDirection) -> NSCursor {
+        let image = NSImage(size: NSSize(width: diameter, height: diameter), flipped: false) { bounds in
+            draw(in: bounds, horizontalEnabled: horizontalEnabled, direction: direction)
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: diameter / 2, y: diameter / 2))
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        Self.draw(in: bounds, horizontalEnabled: horizontalEnabled, direction: direction)
+    }
 
+    private static func draw(in bounds: NSRect, horizontalEnabled: Bool, direction: ScrollDirection) {
         let ring = NSBezierPath(ovalIn: bounds.insetBy(dx: 2, dy: 2))
         let axes = horizontalEnabled ? [(0, 1), (0, -1), (-1, 0), (1, 0)] : [(0, 1), (0, -1)]
         let arrows = axes.map { x, y in
             let active = (x != 0 && x == direction.horizontal) || (y != 0 && y == direction.vertical)
-            return (path: arrowPath(x: CGFloat(x), y: CGFloat(y)), active: active)
+            return (path: arrowPath(in: bounds, x: CGFloat(x), y: CGFloat(y)), active: active)
         }
 
         // Outline just the strokes so the glyph stays legible over light and dark content.
@@ -176,13 +205,13 @@ private final class ScrollIndicatorGlyph: NSView {
             path.lineWidth = 1.5
             path.stroke()
         }
-        Self.brandBlue.setStroke()
+        brandBlue.setStroke()
         for (path, active) in arrows where active {
             path.stroke()
         }
     }
 
-    private func arrowPath(x: CGFloat, y: CGFloat) -> NSBezierPath {
+    private static func arrowPath(in bounds: NSRect, x: CGFloat, y: CGFloat) -> NSBezierPath {
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         let reach = bounds.width * 0.25
         let head = bounds.width * 0.115

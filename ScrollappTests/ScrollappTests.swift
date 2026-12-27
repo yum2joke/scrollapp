@@ -7,6 +7,8 @@ import AppKit
 import Testing
 @testable import Scrollapp
 
+// Some tests put windows on the screen, and others scroll whatever window is there.
+@Suite(.serialized)
 struct ScrollappTests {
 
     @MainActor
@@ -129,9 +131,9 @@ struct ScrollappTests {
         #expect(received.window === window)
         // AppKit flips the top-left location with a one-point offset.
         #expect(received.locationInWindow.x == 50 && abs(received.locationInWindow.y - 120) <= 1)
-        try await waitUntil { target.isOnScreen }
+        try await waitUntil { ScrollTarget.window(target.windowID) != nil }
         window.orderOut(nil)
-        try await waitUntil { !target.isOnScreen }
+        try await waitUntil { ScrollTarget.window(target.windowID) == nil }
     }
 
     #if SCROLLAPP_CURSOR_PREVIEW
@@ -155,7 +157,7 @@ struct ScrollappTests {
         }
         app.startAutoScroll(at: start)
         try #require(app.isAutoScrolling)
-        // The test host is an accessory app, which resolve(windowNumber:at:) skips.
+        // resolve(windowNumber:at:) skips this app's own windows.
         let target = ScrollTarget(pid: getpid(), windowID: CGWindowID(window.windowNumber),
                                   location: .zero, windowLocation: .zero)
         app.scrollTarget = target
@@ -170,7 +172,7 @@ struct ScrollappTests {
         #expect(app.isAutoScrolling && app.targets.last == target)
 
         window.orderOut(nil)
-        try await waitUntil { !target.isOnScreen }
+        try await waitUntil { ScrollTarget.window(target.windowID) == nil }
         app.performScroll(at: CGPoint(x: start.x, y: window.frame.minY - 100))
         #expect(!app.isAutoScrolling)
     }
@@ -506,6 +508,8 @@ struct ScrollappTests {
         #expect(abs(up - down) >= 4)
     }
 
+    // With the preview flag, the pointer itself changes and there is no indicator window.
+    #if !SCROLLAPP_CURSOR_PREVIEW
     @MainActor
     @Test func followPointerShowsOnlyTheMovingIndicator() throws {
         let app = RecordingAppDelegate()
@@ -540,6 +544,7 @@ struct ScrollappTests {
         app.stopAutoScroll()
         #expect(!cursor.isVisible)
     }
+    #endif
 
     @MainActor
     @Test func scrollCursorFlipsAtDisplayEdgesToStayVisible() {
@@ -552,13 +557,76 @@ struct ScrollappTests {
     }
 
     @MainActor
-    @Test func replacementScrollCursorStaysCenteredAtTheClickPoint() {
-        let screen = CGRect(x: -800, y: -100, width: 800, height: 600)
-        let pointer = CGPoint(x: -1.25, y: -98.25)
-        let frame = ScrollIndicator.Style.pointer.frame(at: pointer, screen: screen, replacingPointer: true)
-        #expect(frame.midX == pointer.x.rounded())
-        #expect(frame.midY == pointer.y.rounded())
+    @Test func scrollCursorIsCenteredAndShowsTheActiveDirection() throws {
+        func cursor(_ direction: ScrollDirection) -> NSCursor {
+            ScrollIndicatorGlyph.cursor(diameter: 22, horizontalEnabled: false, direction: direction)
+        }
+        let neutral = cursor(ScrollDirection())
+        #expect(neutral.image.size == NSSize(width: 22, height: 22))
+        #expect(neutral.hotSpot == NSPoint(x: 11, y: 11))
+        let images = try [neutral, cursor(ScrollDirection(vertical: 1)), cursor(ScrollDirection(vertical: -1))].map {
+            try #require($0.image.tiffRepresentation)
+        }
+        #expect(Set(images).count == 3)
     }
+
+    @MainActor
+    @Test func windowCoverTakesThePointerOnlyWhereItsWindowIsOnTop() async throws {
+        let visible = try #require(NSScreen.main?.visibleFrame)
+        func window(_ frame: NSRect) -> NSWindow {
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.level = .screenSaver
+            window.orderFrontRegardless()
+            return window
+        }
+        func windowNumber(at point: CGPoint) -> Int { NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) }
+        // Other tests put their windows in the middle of the screen.
+        let covered = window(NSRect(x: visible.minX + 20, y: visible.minY + 20, width: 300, height: 200))
+        let overlapping = window(NSRect(x: visible.minX + 20, y: visible.minY + 20, width: 100, height: 200))
+        let cover = WindowCover()
+        defer {
+            cover.hide()
+            covered.close()
+            overlapping.close()
+        }
+        let free = CGPoint(x: covered.frame.maxX - 50, y: covered.frame.midY)
+        let overlapped = CGPoint(x: overlapping.frame.midX, y: overlapping.frame.midY)
+        try await waitUntil { ScrollTarget.window(CGWindowID(covered.windowNumber)) != nil }
+        cover.show(above: CGWindowID(covered.windowNumber))
+        try await waitUntil { windowNumber(at: free) == cover.windowNumber }
+        #expect(windowNumber(at: overlapped) == overlapping.windowNumber)
+
+        // A click makes the app bring its window to the front.
+        cover.stayAboveClickedWindow(CGWindowID(covered.windowNumber))
+        covered.orderFrontRegardless()
+        try await waitUntil { windowNumber(at: overlapped) == cover.windowNumber }
+        #expect(windowNumber(at: free) == cover.windowNumber)
+        cover.hide()
+        let hidden = ProcessInfo.processInfo.systemUptime
+        try await waitUntil { windowNumber(at: free) == covered.windowNumber }
+        #expect(ProcessInfo.processInfo.systemUptime - hidden < 0.1)
+    }
+
+    #if SCROLLAPP_CURSOR_PREVIEW
+    @MainActor
+    @Test func scrollCursorReplacesThePointerUntilHidden() async throws {
+        let indicator = ScrollIndicator(style: .pointer)
+        defer { indicator.hide() }
+        func showsScrollCursor() -> Bool { NSCursor.currentSystem?.image.size == NSSize(width: 22, height: 22) }
+        indicator.show(at: NSEvent.mouseLocation, horizontalEnabled: false, replacesPointer: true)
+        try await waitUntil {
+            indicator.move(to: NSEvent.mouseLocation, ownsPointer: true)
+            return showsScrollCursor()
+        }
+        indicator.move(to: NSEvent.mouseLocation, ownsPointer: false)
+        try await waitUntil { !showsScrollCursor() }
+        indicator.move(to: NSEvent.mouseLocation, ownsPointer: true)
+        try await waitUntil { showsScrollCursor() }
+        indicator.hide()
+        try await waitUntil { !showsScrollCursor() }
+    }
+    #endif
 }
 
 // The window server can take a moment to report a window change.
