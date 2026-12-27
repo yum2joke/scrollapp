@@ -25,7 +25,7 @@
 
 import AppKit
 
-/// Sends scroll events to the window where auto-scroll started, wherever the pointer is.
+/// Sends events to the window where auto-scroll started, wherever the pointer is.
 struct ScrollTarget: Equatable {
     let pid: pid_t
     let windowID: CGWindowID
@@ -43,20 +43,25 @@ struct ScrollTarget: Equatable {
     static func resolve(windowNumber: Int, at point: NSPoint) -> ScrollTarget? {
         guard setWindowLocation != nil, windowNumberField != nil,
               let primaryScreen = NSScreen.screens.first,
-              let info = windowInfo(CGWindowID(windowNumber)),
-              let pid = info[kCGWindowOwnerPID as String] as? pid_t,
-              let boundsInfo = info[kCGWindowBounds as String] as? NSDictionary,
-              let bounds = CGRect(dictionaryRepresentation: boundsInfo),
-              // Menu bar panels and other accessory apps can ignore events sent to their process.
-              NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular else { return nil }
+              let window = window(CGWindowID(windowNumber)), window.pid != getpid() else { return nil }
 
         let location = CGPoint(x: point.x, y: primaryScreen.frame.maxY - point.y)
-        return ScrollTarget(pid: pid, windowID: CGWindowID(windowNumber), location: location,
-                            windowLocation: CGPoint(x: location.x - bounds.minX, y: location.y - bounds.minY))
+        return ScrollTarget(pid: window.pid, windowID: CGWindowID(windowNumber), location: location,
+                            windowLocation: CGPoint(x: point.x - window.frame.minX, y: window.frame.maxY - point.y))
     }
 
-    var isOnScreen: Bool {
-        Self.windowInfo(windowID)?[kCGWindowIsOnscreen as String] as? Bool ?? false
+    /// The window's current state, or nil when it isn't on screen.
+    static func window(_ windowID: CGWindowID) -> (pid: pid_t, frame: NSRect, level: NSWindow.Level)? {
+        guard let info = (CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]])?.first,
+              info[kCGWindowIsOnscreen as String] as? Bool == true,
+              let pid = info[kCGWindowOwnerPID as String] as? pid_t,
+              let level = info[kCGWindowLayer as String] as? Int,
+              let boundsInfo = info[kCGWindowBounds as String] as? NSDictionary,
+              let bounds = CGRect(dictionaryRepresentation: boundsInfo),
+              let primaryScreen = NSScreen.screens.first else { return nil }
+        let frame = NSRect(x: bounds.minX, y: primaryScreen.frame.maxY - bounds.maxY,
+                           width: bounds.width, height: bounds.height)
+        return (pid, frame, NSWindow.Level(rawValue: level))
     }
 
     func address(_ event: CGEvent) {
@@ -67,9 +72,5 @@ struct ScrollTarget: Equatable {
                       .mouseEventWindowUnderMousePointerThatCanHandleThisEvent] {
             event.setIntegerValueField(field, value: Int64(windowID))
         }
-    }
-
-    private static func windowInfo(_ windowID: CGWindowID) -> [String: Any]? {
-        (CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]])?.first
     }
 }

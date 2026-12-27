@@ -35,6 +35,7 @@ final class ScrollIndicator {
     private var direction = ScrollDirection()
     private var backgroundCursor: BackgroundCursor?
     private var cursor: NSCursor?
+    private var isCursorSet = false
 
     init(style: Style) {
         self.style = style
@@ -71,9 +72,14 @@ final class ScrollIndicator {
         panel.orderFrontRegardless()
     }
 
-    func move(to point: NSPoint) {
-        // Apps set their own cursor when the pointer enters one of their windows.
-        cursor?.set()
+    /// `ownsPointer` tells whether the pointer is over a window of this app, so that no other app sets its cursor.
+    func move(to point: NSPoint, ownsPointer: Bool = false) {
+        if ownsPointer {
+            cursor?.set()
+        } else if isCursorSet {
+            NSCursor.arrow.set()
+        }
+        isCursorSet = ownsPointer && cursor != nil
         guard let panel, point != lastPoint else { return }
         lastPoint = point
         let origin = frame(at: point).origin
@@ -101,7 +107,7 @@ final class ScrollIndicator {
         if backgroundCursor != nil {
             cursor = ScrollIndicatorGlyph.cursor(diameter: style.diameter, horizontalEnabled: horizontalEnabled,
                                                  direction: direction)
-            cursor?.set()
+            if isCursorSet { cursor?.set() }
         }
         guard let indicator else { return }
         let axes = horizontalEnabled ? "Horizontal and vertical" : "Vertical"
@@ -111,6 +117,8 @@ final class ScrollIndicator {
     }
 
     func hide() {
+        if isCursorSet { NSCursor.arrow.set() }
+        isCursorSet = false
         backgroundCursor?.restore()
         backgroundCursor = nil
         cursor = nil

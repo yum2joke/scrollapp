@@ -29,7 +29,6 @@ final class BackgroundCursor {
     }
 
     func restore() {
-        NSCursor.arrow.set()
         _ = setProperty(connection, connection, property, kCFBooleanFalse)
     }
 
