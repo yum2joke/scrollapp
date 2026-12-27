@@ -69,7 +69,8 @@ Auto-scroll keeps scrolling the area where it started when the pointer moves to 
 - Move further from the starting point for faster scrolling
 - Move back toward the starting point to slow down, and past it to reverse direction
 - Turn off **Settings → Fixed Starting Point** to reverse from your current position instead, by moving about 16 points back after moving farther away
-- Near the edge of a display, full speed takes less pointer travel
+- Speed follows the same curve as Chrome on Windows at a **Pointer Sensitivity** of 1.0x
+- Turn off **Settings → Chrome-Like Speed** for a capped speed that takes less pointer travel near the edge of a display
 
 **Constant speed**
 
@@ -102,6 +103,7 @@ Access additional options from the menu bar icon:
   - **Keep Scrolling on Left Click** - Left-click while auto-scroll continues
   - **Fixed Starting Point** - Measure speed and direction from where auto-scroll started
   - **Keep Scrolling Outside Window** - Keep scrolling the area where auto-scroll started, wherever the pointer goes
+  - **Chrome-Like Speed** - Speed up with distance like Chrome on Windows
   - **Hide Menu Bar Icon** - Reopen Scrollapp from Finder or Spotlight to bring the menu back until you dismiss it
   - **Launch at Login** - Automatic startup option
   - **Permissions…** - Check Accessibility and Input Monitoring and open the corresponding macOS settings
