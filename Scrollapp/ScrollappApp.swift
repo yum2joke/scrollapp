@@ -698,7 +698,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openReleases() {
-        guard let url = URL(string: "https://github.com/fromis-9/scrollapp/releases/latest") else { return }
+        guard let url = URL(string: "https://github.com/yum2joke/scrollapp/releases/latest") else { return }
         NSWorkspace.shared.open(url)
     }
 
