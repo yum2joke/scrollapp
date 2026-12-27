@@ -7,6 +7,8 @@ import AppKit
 import Testing
 @testable import Scrollapp
 
+// Some tests put windows on the screen, and others scroll whatever window is there.
+@Suite(.serialized)
 struct ScrollappTests {
 
     @MainActor
@@ -601,7 +603,9 @@ struct ScrollappTests {
         try await waitUntil { windowNumber(at: overlapped) == cover.windowNumber }
         #expect(windowNumber(at: free) == cover.windowNumber)
         cover.hide()
+        let hidden = ProcessInfo.processInfo.systemUptime
         try await waitUntil { windowNumber(at: free) == covered.windowNumber }
+        #expect(ProcessInfo.processInfo.systemUptime - hidden < 0.1)
     }
 
     #if SCROLLAPP_CURSOR_PREVIEW

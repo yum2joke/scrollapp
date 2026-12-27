@@ -19,6 +19,8 @@ final class WindowCover {
         panel.backgroundColor = .clear
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
+        // Otherwise the cover lingers for a quarter of a second after closing and takes the next click.
+        panel.animationBehavior = .none
         // A clear window lets clicks through unless this is set explicitly.
         panel.ignoresMouseEvents = false
         panel.collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle]
