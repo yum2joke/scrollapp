@@ -1,5 +1,15 @@
 # Scrollapp
 
+> [!NOTE]
+> This is a modified version of [fromis-9/scrollapp](https://github.com/fromis-9/scrollapp), based on v1.3.1 and changed since December 26, 2026. It is not the official app.
+>
+> - The starting point stays fixed, so moving back slows down before it reverses (**Fixed Starting Point**)
+> - Scrolling continues when the pointer leaves the window (**Keep Scrolling Outside Window**)
+> - Speed follows the same curve as Chrome on Windows (**Chrome-Like Speed**)
+> - The pointer changes its shape instead of being hidden, and a click inside the window only stops scrolling
+>
+> The first three can be turned off in **Settings**. This version has no downloads: [build it from source](#building-from-source). The download links below install the original app.
+
 [![GitHub Downloads](https://img.shields.io/github/downloads/fromis-9/scrollapp/total.svg)](https://github.com/fromis-9/scrollapp/releases)
 
 A macOS utility that brings Windows-style auto-scrolling to macOS. Middle-click over the page or document you want to scroll, then move your pointer to control speed and direction.
@@ -108,7 +118,7 @@ Access additional options from the menu bar icon:
   - **Launch at Login** - Automatic startup option
   - **Permissions…** - Check Accessibility and Input Monitoring and open the corresponding macOS settings
 - **About Scrollapp** - View the installed version, a quick guide to Scroll Mode, and links to the website and GitHub
-- **View Latest Release…** - Open the latest GitHub release in your browser
+- **View Latest Release…** - Open this version's GitHub releases in your browser
 
 ## System Requirements
 
@@ -131,7 +141,7 @@ Access additional options from the menu bar icon:
 With Xcode installed, clone the repository and run the universal build script.
 
 ```bash
-git clone https://github.com/fromis-9/scrollapp.git
+git clone https://github.com/yum2joke/scrollapp.git
 cd scrollapp
 bash scripts/build_universal.sh CODE_SIGNING_ALLOWED=NO
 ```
