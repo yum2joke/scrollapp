@@ -594,6 +594,12 @@ struct ScrollappTests {
         cover.show(above: CGWindowID(covered.windowNumber))
         try await waitUntil { windowNumber(at: free) == cover.windowNumber }
         #expect(windowNumber(at: overlapped) == overlapping.windowNumber)
+
+        // A click makes the app bring its window to the front.
+        cover.stayAboveClickedWindow(CGWindowID(covered.windowNumber))
+        covered.orderFrontRegardless()
+        try await waitUntil { windowNumber(at: overlapped) == cover.windowNumber }
+        #expect(windowNumber(at: free) == cover.windowNumber)
         cover.hide()
         try await waitUntil { windowNumber(at: free) == covered.windowNumber }
     }

@@ -32,6 +32,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let scrollAnchor = ScrollIndicator(style: .anchor)
     private let scrollCursor = ScrollIndicator(style: .pointer)
     private let windowCover = WindowCover()
+    private var clickedWindowNumber: Int?
     private var scrollMenuItem: NSMenuItem?
     private var sensitivityItem: NSMenuItem?
     private var sensitivityValueLabel: NSTextField?
@@ -335,9 +336,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func passThroughCover(_ event: NSEvent, to target: ScrollTarget) {
-        guard let click = event.cgEvent?.copy(),
-              let target = ScrollTarget.resolve(windowNumber: Int(target.windowID), at: NSEvent.mouseLocation) else { return }
+    private func passThroughCover(_ event: NSEvent, to scrollTarget: ScrollTarget) {
+        let point = NSEvent.mouseLocation
+        if event.type == .leftMouseDown {
+            // An earlier click may have opened a popover above the scrolled window.
+            let windowBelow = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: windowCover.windowNumber ?? 0)
+            clickedWindowNumber = windowBelow > 0 ? windowBelow : Int(scrollTarget.windowID)
+        }
+        // A drag and its release belong to the window that was pressed.
+        guard let clickedWindowNumber, let click = event.cgEvent?.copy(),
+              let target = ScrollTarget.resolve(windowNumber: clickedWindowNumber, at: point) else { return }
+        windowCover.stayAboveClickedWindow(target.windowID)
+        scrollCursor.reinforceCursor()
         target.address(click)
         click.postToPid(target.pid)
     }
@@ -689,6 +699,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         scrollWindowNumber = nil
         scrollTarget = nil
         windowCover.hide()
+        clickedWindowNumber = nil
         isAutoScrolling = false
         originalPoint = nil
         scrollArea = nil

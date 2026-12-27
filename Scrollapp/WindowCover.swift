@@ -27,6 +27,12 @@ final class WindowCover {
         self.panel = panel
     }
 
+    /// A click brings the window to the front of its level, which would put it above the cover.
+    func stayAboveClickedWindow(_ windowID: CGWindowID) {
+        guard let panel, let window = ScrollTarget.window(windowID) else { return }
+        panel.level = NSWindow.Level(rawValue: max(panel.level.rawValue, window.level.rawValue + 1))
+    }
+
     func follow(_ frame: NSRect) {
         if let panel, panel.frame != frame { panel.setFrame(frame, display: false) }
     }

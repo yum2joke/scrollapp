@@ -36,6 +36,8 @@ final class ScrollIndicator {
     private var backgroundCursor: BackgroundCursor?
     private var cursor: NSCursor?
     private var isCursorSet = false
+    private var cursorTimer: Timer?
+    private var cursorTimerEnd: TimeInterval = 0
 
     init(style: Style) {
         self.style = style
@@ -79,11 +81,34 @@ final class ScrollIndicator {
         } else if isCursorSet {
             NSCursor.arrow.set()
         }
+        let wasCursorSet = isCursorSet
         isCursorSet = ownsPointer && cursor != nil
+        if isCursorSet, !wasCursorSet { reinforceCursor() }
         guard let panel, point != lastPoint else { return }
         lastPoint = point
         let origin = frame(at: point).origin
         if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
+    }
+
+    /// Apps can still set their cursor once, after a click or after losing the pointer.
+    /// Setting it back within a millisecond keeps that from showing as a flicker.
+    func reinforceCursor() {
+        cursorTimerEnd = ProcessInfo.processInfo.systemUptime + 0.2
+        guard cursorTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.001, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.isCursorSet { self.cursor?.set() }
+                if ProcessInfo.processInfo.systemUptime >= self.cursorTimerEnd { self.stopReinforcingCursor() }
+            }
+        }
+        cursorTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func stopReinforcingCursor() {
+        cursorTimer?.invalidate()
+        cursorTimer = nil
     }
 
     private func frame(at point: NSPoint) -> NSRect {
@@ -117,6 +142,7 @@ final class ScrollIndicator {
     }
 
     func hide() {
+        stopReinforcingCursor()
         if isCursorSet { NSCursor.arrow.set() }
         isCursorSet = false
         backgroundCursor?.restore()
